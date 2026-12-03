@@ -91,6 +91,8 @@ official one.
 |        AC200PL,AC200L        |             AC200PL,AC200L              |                 |      ✅      |     ✅     |      ✅     |             |   ✅    |   ✅    |        ✅         |            |       ✅        |        ✅         |        ✅        |        ✅        |
 
 
+<!-- ha-marketplace:exclude-start -->
+
 ## 📦 Installation
 
 ### Via HACS (recommended)
@@ -118,6 +120,8 @@ place. Your configuration entry and entities are kept.
    and extract it into your Home Assistant configuration's
    `custom_components/bluetti/` directory (replacing that folder if it exists).
 2. Restart Home Assistant.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## ⚙️ Integration configuration
 
