@@ -1,6 +1,9 @@
 {
   "domain": "bluetti",
   "name": "BLUETTI (community)",
+  "categories": [
+    "energy.solar_batteries"
+  ],
   "codeowners": [
     "@chpego"
   ],
