@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 import aiohttp
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from pybluetti import ApplicationRuntimeException, HttpStatusException
@@ -40,8 +41,10 @@ _LOGGER = logging.getLogger(__name__)
 # integration calls it only when a websocket message arrives. Here a realtime
 # push asks for a poll, at most one per PUSH_REFRESH_SPACING, and the timer is
 # only a fallback for a websocket gone silent, a rejected token or a unit gone
-# offline. Every poll, whatever started it, puts the timer back to the full
-# interval, so it does not fire while pushes come in.
+# offline. A push that comes inside the spacing gets its poll when the spacing
+# runs out, unless another poll starts first; otherwise what only a poll
+# brings would wait for the timer. Every poll, whatever started it, puts the
+# timer back to the full interval, so it does not fire while pushes come in.
 UPDATE_INTERVAL = timedelta(minutes=5)
 PUSH_REFRESH_SPACING = timedelta(seconds=60)
 # After a failed poll whose last values are still kept, the next one comes this
@@ -135,25 +138,59 @@ class BluettiDeviceCoordinator(DataUpdateCoordinator[BluettiDevice]):
         # time.monotonic() of the latest poll asked for or started, for
         # PUSH_REFRESH_SPACING; None before the first.
         self._last_poll_asked: float | None = None
+        # Cancels the poll planned for a push that came inside the spacing;
+        # None when none is planned.
+        self._cancel_deferred_poll: CALLBACK_TYPE | None = None
         device.coordinator = self
 
     @callback
     def async_request_refresh_from_push(self) -> None:
         """
-        Ask for a poll after a realtime push, unless one was asked for or ran lately.
+        Ask for a poll after a realtime push, at most once per PUSH_REFRESH_SPACING.
 
         A push carries a few powers only; the battery level, the modes and the
-        switches come from a poll. Pushes come about every 30 s, so a poll is
-        asked for at most once per PUSH_REFRESH_SPACING.
+        switches come from a poll. A push that comes less than
+        PUSH_REFRESH_SPACING after the latest poll asked for or started gets
+        one poll when that spacing runs out, shared with any other push in
+        the meantime: dropping it left those values to the fallback timer,
+        up to UPDATE_INTERVAL later.
         """
         now = time.monotonic()
-        if (
-            self._last_poll_asked is not None
-            and now - self._last_poll_asked < PUSH_REFRESH_SPACING.total_seconds()
-        ):
-            return
+        if self._last_poll_asked is not None:
+            wait = PUSH_REFRESH_SPACING.total_seconds() - (now - self._last_poll_asked)
+            if wait > 0:
+                if self._cancel_deferred_poll is None:
+                    self._cancel_deferred_poll = async_call_later(
+                        self.hass, wait, self._async_deferred_poll
+                    )
+                return
+        self._async_ask_for_poll(now)
+
+    @callback
+    def _async_deferred_poll(self, _now: datetime) -> None:
+        """Run the poll a push inside the spacing was waiting for."""
+        self._cancel_deferred_poll = None
+        self._async_ask_for_poll(time.monotonic())
+
+    @callback
+    def _async_ask_for_poll(self, now: float) -> None:
+        # A push at the very end of the spacing can come just before the
+        # planned poll fires: one poll for both.
+        self._async_drop_deferred_poll()
         self._last_poll_asked = now
         self.hass.async_create_task(self.async_request_refresh())
+
+    @callback
+    def _async_drop_deferred_poll(self) -> None:
+        """Forget the poll planned for a push: one is starting, or the entry unloads."""
+        if self._cancel_deferred_poll is not None:
+            self._cancel_deferred_poll()
+            self._cancel_deferred_poll = None
+
+    async def async_shutdown(self) -> None:
+        """Cancel a planned poll along with the coordinator's own timers."""
+        self._async_drop_deferred_poll()
+        await super().async_shutdown()
 
     @property
     def last_poll(self) -> PollRecord | None:
@@ -191,6 +228,8 @@ class BluettiDeviceCoordinator(DataUpdateCoordinator[BluettiDevice]):
         started = dt_util.utcnow()
         start = time.monotonic()
         self._last_poll_asked = start
+        # This poll brings what a planned one would have.
+        self._async_drop_deferred_poll()
         attempts = 0
 
         async def attempt() -> None:

@@ -2,14 +2,20 @@
 
 import logging
 import time
+from datetime import timedelta
+from typing import Any
 from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
 from pybluetti import ApplicationRuntimeException, HttpStatusException
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.bluetti.cloud_retry import (
     CloudUnreachableError,
@@ -548,6 +554,7 @@ async def test_a_rejected_token_after_a_kept_failure_restores_the_interval(hass)
 async def test_a_push_asks_for_a_poll_at_most_once_per_spacing(hass, monkeypatch):
     coordinator = _coordinator_with_values(hass)
     coordinator.async_request_refresh = AsyncMock()
+    planned = _plan_calls(monkeypatch)
     now = 1000.0
     monkeypatch.setattr("custom_components.bluetti.coordinator.time.monotonic", lambda: now)
 
@@ -559,21 +566,134 @@ async def test_a_push_asks_for_a_poll_at_most_once_per_spacing(hass, monkeypatch
     coordinator.async_request_refresh_from_push()
     await hass.async_block_till_done()
     assert coordinator.async_request_refresh.await_count == 1
+    assert len(planned.calls) == 1
 
+    # A push at the end of the spacing, just before the planned poll fires,
+    # asks for the poll itself and takes the planned one with it.
     now += 1
     coordinator.async_request_refresh_from_push()
     await hass.async_block_till_done()
     assert coordinator.async_request_refresh.await_count == 2
+    assert planned.cancelled == 1
 
 
-async def test_a_push_right_after_a_poll_asks_for_none(hass, monkeypatch):
+class _PlannedCalls:
+    """Stands in for async_call_later: records each planned call, runs none."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[float, Any]] = []
+        self.cancelled = 0
+
+    def __call__(self, hass, delay, action):
+        self.calls.append((delay, action))
+
+        def cancel() -> None:
+            self.cancelled += 1
+
+        return cancel
+
+
+def _plan_calls(monkeypatch) -> _PlannedCalls:
+    planned = _PlannedCalls()
+    monkeypatch.setattr("custom_components.bluetti.coordinator.async_call_later", planned)
+    return planned
+
+
+async def test_a_push_right_after_a_poll_waits_for_the_spacing(hass, monkeypatch):
     # The fallback poll or one asked for by a setting change counts too.
     coordinator = _coordinator_with_values(hass)
     coordinator.device.async_refresh_from_api = AsyncMock()
     coordinator.async_request_refresh = AsyncMock()
+    planned = _plan_calls(monkeypatch)
     monkeypatch.setattr("custom_components.bluetti.coordinator.time.monotonic", lambda: 1000.0)
     await coordinator._async_update_data()
 
     coordinator.async_request_refresh_from_push()
     await hass.async_block_till_done()
     coordinator.async_request_refresh.assert_not_awaited()
+    assert [delay for delay, _ in planned.calls] == [PUSH_REFRESH_SPACING.total_seconds()]
+
+
+async def test_a_push_inside_the_spacing_gets_its_poll_when_it_runs_out(hass, monkeypatch):
+    # Seen on a Balco 260: a push 12 s after a poll asked for nothing, and the
+    # battery level waited for the fallback poll 5 minutes later.
+    coordinator = _coordinator_with_values(hass)
+    coordinator.async_request_refresh = AsyncMock()
+    planned = _plan_calls(monkeypatch)
+    now = 1000.0
+    monkeypatch.setattr("custom_components.bluetti.coordinator.time.monotonic", lambda: now)
+
+    coordinator.async_request_refresh_from_push()
+    await hass.async_block_till_done()
+    assert coordinator.async_request_refresh.await_count == 1
+
+    now += 12
+    coordinator.async_request_refresh_from_push()
+    now += 20
+    coordinator.async_request_refresh_from_push()
+    await hass.async_block_till_done()
+    # Both pushes share the one poll, planned for when the spacing runs out.
+    assert coordinator.async_request_refresh.await_count == 1
+    assert [delay for delay, _ in planned.calls] == [PUSH_REFRESH_SPACING.total_seconds() - 12]
+
+    now = 1000.0 + PUSH_REFRESH_SPACING.total_seconds()
+    _, action = planned.calls[0]
+    action(dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert coordinator.async_request_refresh.await_count == 2
+
+    # The planned poll counts for the spacing like any other.
+    now += 1
+    coordinator.async_request_refresh_from_push()
+    await hass.async_block_till_done()
+    assert coordinator.async_request_refresh.await_count == 2
+    assert len(planned.calls) == 2
+    assert planned.calls[1][0] == PUSH_REFRESH_SPACING.total_seconds() - 1
+
+
+async def test_the_planned_poll_runs_on_home_assistants_timer(hass):
+    coordinator = _coordinator_with_values(hass)
+    coordinator.async_request_refresh = AsyncMock()
+
+    coordinator.async_request_refresh_from_push()
+    coordinator.async_request_refresh_from_push()
+    await hass.async_block_till_done()
+    assert coordinator.async_request_refresh.await_count == 1
+
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + PUSH_REFRESH_SPACING + timedelta(seconds=1)
+    )
+    await hass.async_block_till_done()
+    assert coordinator.async_request_refresh.await_count == 2
+
+
+async def test_a_poll_before_the_planned_one_cancels_it(hass, monkeypatch):
+    coordinator = _coordinator_with_values(hass)
+    coordinator.device.async_refresh_from_api = AsyncMock()
+    coordinator.async_request_refresh = AsyncMock()
+    planned = _plan_calls(monkeypatch)
+    monkeypatch.setattr("custom_components.bluetti.coordinator.time.monotonic", lambda: 1000.0)
+    await coordinator._async_update_data()
+    coordinator.async_request_refresh_from_push()
+    assert len(planned.calls) == 1
+
+    # The fallback timer, or a setting change, polls first.
+    await coordinator._async_update_data()
+    assert planned.cancelled == 1
+
+    # Nothing left to cancel: the next poll does not cancel again.
+    await coordinator._async_update_data()
+    assert planned.cancelled == 1
+
+
+async def test_unloading_cancels_the_planned_poll(hass, monkeypatch):
+    coordinator = _coordinator_with_values(hass)
+    coordinator.device.async_refresh_from_api = AsyncMock()
+    planned = _plan_calls(monkeypatch)
+    monkeypatch.setattr("custom_components.bluetti.coordinator.time.monotonic", lambda: 1000.0)
+    await coordinator._async_update_data()
+    coordinator.async_request_refresh_from_push()
+
+    await coordinator.async_shutdown()
+
+    assert planned.cancelled == 1
