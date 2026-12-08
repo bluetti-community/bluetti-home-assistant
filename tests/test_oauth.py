@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.helpers import issue_registry as ir
 from pybluetti import UserProduct
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -76,6 +76,55 @@ async def test_async_step_reconfigure_delegates_to_async_step_user(hass):
     assert flow.entry.entry_id == entry.entry_id
     flow.async_step_user.assert_awaited_once()
     assert result["type"] == "form"
+
+
+async def test_reauth_first_says_why_a_sign_in_is_needed(hass):
+    entry = MockConfigEntry(domain=DOMAIN, title="BLUETTI Power Integration")
+    entry.add_to_hass(hass)
+
+    flow = OAuth2FlowHandler()
+    flow.hass = hass
+    flow.context = {"source": SOURCE_REAUTH, "entry_id": entry.entry_id}
+    flow.async_step_user = AsyncMock()
+
+    result = await flow.async_step_reauth(entry.data)
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "reauth_confirm"
+    assert result["description_placeholders"] == {"name": "BLUETTI Power Integration"}
+    flow.async_step_user.assert_not_awaited()
+
+
+async def test_reauth_confirm_goes_to_the_bluetti_sign_in(hass):
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+
+    flow = OAuth2FlowHandler()
+    flow.hass = hass
+    flow.context = {"source": SOURCE_REAUTH, "entry_id": entry.entry_id}
+    flow.async_step_user = AsyncMock(return_value={"type": "form", "step_id": "pick_implementation"})
+
+    result = await flow.async_step_reauth_confirm({})
+
+    flow.async_step_user.assert_awaited_once_with()
+    assert result["step_id"] == "pick_implementation"
+
+
+async def test_an_entry_asking_for_reauth_gets_the_bluetti_flow(hass, enable_custom_integrations):
+    # Home Assistant starts a reauthentication only through a handler that
+    # has the step; without it the entry would be left with no way back
+    # but a manual Reconfigure.
+    entry = MockConfigEntry(domain=DOMAIN, title="BLUETTI Power Integration")
+    entry.add_to_hass(hass)
+
+    entry.async_start_reauth(hass)
+    await hass.async_block_till_done()
+
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert len(flows) == 1
+    assert flows[0]["context"]["source"] == SOURCE_REAUTH
+    assert flows[0]["context"]["entry_id"] == entry.entry_id
+    assert flows[0]["step_id"] == "reauth_confirm"
 
 
 async def test_token_refresh_init_subscribes_and_unsubs_on_unload(hass):

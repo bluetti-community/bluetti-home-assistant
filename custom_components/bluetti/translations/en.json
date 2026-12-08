@@ -15,7 +15,8 @@
       "no_devices_available": "No device on this account can be added. The BLUETTI cloud only gives this integration the models it supports, which can be fewer than the BLUETTI app shows.",
       "cannot_connect": "Failed to connect to the BLUETTI server. Please try again.",
       "success": "Successfully added your BLUETTI devices.",
-      "reconfigure_failed": "The config entry to reconfigure could not be found."
+      "reconfigure_failed": "The config entry to reconfigure could not be found.",
+      "reauth_successful": "Re-authentication was successful"
     },
     "create_entry": {
       "default": "Successfully authenticated"
@@ -23,6 +24,10 @@
     "step": {
       "pick_implementation": {
         "title": "Pick authentication method"
+      },
+      "reauth_confirm": {
+        "title": "Authentication expired for {name}",
+        "description": "The BLUETTI cloud no longer accepts this integration's sign-in. Sign in to your BLUETTI account again."
       }
     }
   },

@@ -1,5 +1,6 @@
 import logging
 import time
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, cast
 
@@ -240,9 +241,15 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
                 "token": self._oauth_data["token"],
                 CONF_GATEWAY: self._region,
             }
-            # async_update_entry() already fires the entry's registered
-            # update listener, which reloads it - no separate reload needed.
+            # async_update_entry() fires the update listener a loaded entry
+            # registered, which reloads it. An entry whose setup failed has
+            # none, so it is reloaded here, or it would keep failing on the
+            # old token.
             self.hass.config_entries.async_update_entry(cur_entry, data=new_data)
+            if not cur_entry.update_listeners:
+                self.hass.config_entries.async_schedule_reload(cur_entry.entry_id)
+            if self.source == SOURCE_REAUTH:
+                return self.async_abort(reason="reauth_successful")
             return self.async_abort(reason="success")
 
         if not usable_products:
@@ -266,6 +273,25 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
             step_id="select_devices",
             data_schema=schema,  # type: ignore[arg-type,unused-ignore]
         )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> config_entries.ConfigFlowResult:
+        """Start a sign-in when the cloud no longer accepts the entry's token."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Say why a sign-in is needed, then go to the BLUETTI sign-in page."""
+        if user_input is None:
+            return self.async_show_form(
+                step_id="reauth_confirm",
+                description_placeholders={"name": self._get_reauth_entry().title},
+            )
+        # The context carries the entry_id, so the sign-in ends in
+        # async_step_select_devices' token update, as a reconfigure does.
+        return await self.async_step_user()
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None

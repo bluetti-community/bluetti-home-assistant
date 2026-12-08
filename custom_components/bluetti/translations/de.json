@@ -15,7 +15,8 @@
       "no_devices_available": "Kein Gerät dieses Kontos kann hinzugefügt werden. Die BLUETTI-Cloud gibt dieser Integration nur die unterstützten Modelle weiter, manchmal weniger, als die BLUETTI-App anzeigt.",
       "cannot_connect": "Verbindung zum BLUETTI-Server fehlgeschlagen. Bitte versuchen Sie es erneut.",
       "reconfigure_failed": "Der zu rekonfigurierende Konfigurationseintrag wurde nicht gefunden.",
-      "success": "Ihre BLUETTI-Geräte wurden erfolgreich hinzugefügt."
+      "success": "Ihre BLUETTI-Geräte wurden erfolgreich hinzugefügt.",
+      "reauth_successful": "Die erneute Authentifizierung war erfolgreich"
     },
     "create_entry": {
       "default": "Erfolgreiche Authentifizierung"
@@ -23,6 +24,10 @@
     "step": {
       "pick_implementation": {
         "title": "Wählen Sie die Authentifizierungsmethode"
+      },
+      "reauth_confirm": {
+        "title": "Authentifizierung für {name} abgelaufen",
+        "description": "Die BLUETTI-Cloud akzeptiert die Anmeldung dieser Integration nicht mehr. Melden Sie sich erneut bei Ihrem BLUETTI-Konto an."
       }
     }
   },

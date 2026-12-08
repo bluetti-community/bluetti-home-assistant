@@ -15,7 +15,8 @@
       "no_devices_available": "Geen enkel apparaat van dit account kan worden toegevoegd. De BLUETTI-cloud geeft deze integratie alleen de ondersteunde modellen door, soms minder dan de BLUETTI-app toont.",
       "cannot_connect": "Verbinding met de BLUETTI-server is mislukt. Probeer het opnieuw.",
       "reconfigure_failed": "De te herconfigureren configuratie-invoer kon niet worden gevonden.",
-      "success": "Uw BLUETTI-apparaten zijn succesvol toegevoegd."
+      "success": "Uw BLUETTI-apparaten zijn succesvol toegevoegd.",
+      "reauth_successful": "Herauthenticatie geslaagd"
     },
     "create_entry": {
       "default": "Succesvol geverifieerd"
@@ -23,6 +24,10 @@
     "step": {
       "pick_implementation": {
         "title": "Kies een authenticatiemethode"
+      },
+      "reauth_confirm": {
+        "title": "Authenticatie is verlopen voor {name}",
+        "description": "De BLUETTI-cloud accepteert de aanmelding van deze integratie niet meer. Meld u opnieuw aan bij uw BLUETTI-account."
       }
     }
   },

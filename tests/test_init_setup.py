@@ -5,7 +5,10 @@ import contextlib
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
+import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from pybluetti import ApplicationRuntimeException
@@ -522,6 +525,54 @@ async def test_async_setup_entry_retries_when_credential_stays_missing(hass, ena
 
     assert entry.state is ConfigEntryState.SETUP_RETRY
     mock_ensure_credential.assert_awaited_once_with(hass)
+
+
+async def _set_up_with_a_refresh_failing_on(hass, error):
+    entry = _entry(hass)
+
+    with patch("custom_components.bluetti.async_get_clientsession", MagicMock()), \
+         patch(
+             "custom_components.bluetti.config_entry_oauth2_flow.async_get_config_entry_implementation",
+             AsyncMock(return_value=MagicMock()),
+         ), \
+         patch("custom_components.bluetti.config_entry_oauth2_flow.OAuth2Session") as mock_session_cls:
+        mock_session_cls.return_value.token = {"access_token": "tok", "expires_at": time.time() + 10000}
+        mock_session_cls.return_value.async_ensure_token_valid = AsyncMock(side_effect=error)
+
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    return entry, hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
+def _token_answer(status: int) -> aiohttp.ClientResponseError:
+    return aiohttp.ClientResponseError(MagicMock(), (), status=status)
+
+
+@pytest.mark.parametrize("status", [400, 401])
+async def test_a_refused_refresh_token_asks_for_a_sign_in(hass, enable_custom_integrations, status):
+    entry, flows = await _set_up_with_a_refresh_failing_on(hass, _token_answer(status))
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert [flow["step_id"] for flow in flows] == ["reauth_confirm"]
+    assert flows[0]["context"]["entry_id"] == entry.entry_id
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_a_busy_sign_in_server_is_retried(hass, enable_custom_integrations, status):
+    entry, flows = await _set_up_with_a_refresh_failing_on(hass, _token_answer(status))
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert flows == []
+
+
+async def test_home_assistants_own_sign_in_failure_is_passed_on(hass, enable_custom_integrations):
+    # Newer Home Assistant versions raise a ConfigEntryAuthFailed of their own
+    # when the sign-in server refuses the refresh token.
+    entry, flows = await _set_up_with_a_refresh_failing_on(hass, ConfigEntryAuthFailed("refused"))
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert [flow["step_id"] for flow in flows] == ["reauth_confirm"]
 
 
 async def test_setup_uses_the_data_center_the_entry_recorded(hass, enable_custom_integrations):

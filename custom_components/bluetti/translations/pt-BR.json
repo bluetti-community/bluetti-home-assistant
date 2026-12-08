@@ -15,7 +15,8 @@
       "no_devices_available": "Nenhum dispositivo desta conta pode ser adicionado. A nuvem BLUETTI só fornece a esta integração os modelos compatíveis, às vezes menos do que o aplicativo BLUETTI mostra.",
       "cannot_connect": "Falha ao conectar ao servidor BLUETTI. Tente novamente.",
       "reconfigure_failed": "Não foi possível encontrar a entrada de configuração a ser reconfigurada.",
-      "success": "Seus dispositivos BLUETTI foram adicionados com sucesso."
+      "success": "Seus dispositivos BLUETTI foram adicionados com sucesso.",
+      "reauth_successful": "A reautenticação foi bem-sucedida"
     },
     "create_entry": {
       "default": "Autenticação realizada com sucesso"
@@ -23,6 +24,10 @@
     "step": {
       "pick_implementation": {
         "title": "Selecione o método de autenticação"
+      },
+      "reauth_confirm": {
+        "title": "A autenticação expirada para {name}",
+        "description": "A nuvem BLUETTI não aceita mais o login desta integração. Faça login novamente na sua conta BLUETTI."
       }
     }
   },
