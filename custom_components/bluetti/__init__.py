@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_entry_oauth2_flow, storage
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -206,6 +207,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
             access_token,
             on_auth_expired=lambda: hass.bus.fire(EVENT_TOKEN_EXPIRED),
         )
+    except ConfigEntryAuthFailed:
+        # Home Assistant's OAuth helper raises one when the sign-in server
+        # refuses the refresh token: a sign-in is the only way out.
+        raise
+    except aiohttp.ClientResponseError as err:
+        # Older Home Assistant versions raise the token request's own error.
+        # A 4xx other than 429 is the sign-in server refusing the refresh
+        # token; a 429 or a 5xx says nothing about it.
+        if 400 <= err.status < 500 and err.status != 429:
+            raise ConfigEntryAuthFailed(
+                f"BLUETTI refused to renew the sign-in: {describe_error(err)}"
+            ) from err
+        raise ConfigEntryNotReady(f"BLUETTI setup failed: {describe_error(err)}") from err
     except Exception as err:
         raise ConfigEntryNotReady(f"BLUETTI setup failed: {describe_error(err)}") from err
 

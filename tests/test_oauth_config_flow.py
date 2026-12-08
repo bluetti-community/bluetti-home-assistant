@@ -5,7 +5,7 @@ import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.config_entries import SOURCE_RECONFIGURE
+from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE
 from homeassistant.helpers.json import JSONEncoder
 from pybluetti import HttpStatusException, UnifyResponse, UserProduct
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -319,7 +319,8 @@ async def test_reconfigure_token_updates_existing_entry(hass):
     product = UserProduct(sn="SN1", name="Device", stateList=[], online="1")
 
     with patch("custom_components.bluetti.oauth.async_get_clientsession"), \
-         patch("custom_components.bluetti.oauth.ProductClient") as mock_client_cls:
+         patch("custom_components.bluetti.oauth.ProductClient") as mock_client_cls, \
+         patch.object(hass.config_entries, "async_schedule_reload"):
         mock_client_cls.return_value.get_user_products_v2 = AsyncMock(
             return_value=SimpleNamespace(data=[product], is_ok=lambda: True)
         )
@@ -331,6 +332,63 @@ async def test_reconfigure_token_updates_existing_entry(hass):
     updated = hass.config_entries.async_get_entry(existing_entry.entry_id)
     assert updated.data["token"] == {"access_token": "tok", "expires_at": 9999999999}
     assert updated.data["auth_implementation"] == "bluetti"
+
+
+async def _sign_in_again(hass, entry, source):
+    flow = _make_flow(hass)
+    flow.context = {"source": source, "entry_id": entry.entry_id}
+    product = UserProduct(sn="SN1", name="Device", stateList=[], online="1")
+
+    with patch("custom_components.bluetti.oauth.async_get_clientsession"), \
+         patch("custom_components.bluetti.oauth.ProductClient") as mock_client_cls, \
+         patch.object(hass.config_entries, "async_schedule_reload") as mock_reload:
+        mock_client_cls.return_value.get_user_products_v2 = AsyncMock(
+            return_value=SimpleNamespace(data=[product], is_ok=lambda: True)
+        )
+        result = await flow.async_step_select_devices(user_input=None)
+    return result, mock_reload
+
+
+def _signed_in_entry(hass) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=ACCOUNT_UNIQUE_ID,
+        title=f"{INTEGRATION_NAME} Power Integration",
+        data={"auth_implementation": "bluetti", "token": {"access_token": "old"}, "products": []},
+        options={"devices": []},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_a_new_sign_in_reloads_an_entry_whose_setup_failed(hass):
+    # A failed setup registers no update listener, so storing the token
+    # alone would leave the entry failing on the old one.
+    entry = _signed_in_entry(hass)
+
+    result, mock_reload = await _sign_in_again(hass, entry, SOURCE_REAUTH)
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["token"] == {"access_token": "tok", "expires_at": 9999999999}
+    mock_reload.assert_called_once_with(entry.entry_id)
+
+
+async def test_a_new_sign_in_leaves_the_reload_to_a_loaded_entrys_listener(hass):
+    entry = _signed_in_entry(hass)
+    reloads = []
+
+    async def _listener(hass, entry):
+        reloads.append(entry.entry_id)
+
+    entry.add_update_listener(_listener)
+
+    result, mock_reload = await _sign_in_again(hass, entry, SOURCE_RECONFIGURE)
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "success"
+    assert reloads == [entry.entry_id]
+    mock_reload.assert_not_called()
 
 
 async def test_reconfigure_token_missing_entry_aborts(hass):
@@ -473,7 +531,8 @@ async def test_reconfigure_keeps_working_when_no_device_has_cloud_access(hass):
     flow.context = {"entry_id": entry.entry_id}
 
     with patch("custom_components.bluetti.oauth.async_get_clientsession"), \
-         patch("custom_components.bluetti.oauth.ProductClient") as mock_client_cls:
+         patch("custom_components.bluetti.oauth.ProductClient") as mock_client_cls, \
+         patch.object(hass.config_entries, "async_schedule_reload"):
         mock_client_cls.return_value.get_user_products_v2 = AsyncMock(
             return_value=_listing(_device("SN2", "EB3A", "0"))
         )

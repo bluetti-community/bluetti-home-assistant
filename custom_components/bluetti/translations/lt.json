@@ -15,7 +15,8 @@
       "no_devices_available": "Nė vieno šios paskyros įrenginio pridėti negalima. BLUETTI debesis šiai integracijai pateikia tik palaikomus modelius, kartais mažiau, nei rodo BLUETTI programėlė.",
       "cannot_connect": "Nepavyko prisijungti prie BLUETTI serverio. Bandykite dar kartą.",
       "reconfigure_failed": "Nepavyko rasti perkonfigūruotino konfigūracijos įrašo.",
-      "success": "Jūsų BLUETTI įrenginiai sėkmingai pridėti."
+      "success": "Jūsų BLUETTI įrenginiai sėkmingai pridėti.",
+      "reauth_successful": "Pakartotinis autentifikavimas buvo sėkmingas"
     },
     "create_entry": {
       "default": "Autentifikacija sėkminga"
@@ -23,6 +24,10 @@
     "step": {
       "pick_implementation": {
         "title": "Pasirinkite autentifikavimo metodą"
+      },
+      "reauth_confirm": {
+        "title": "Baigėsi {name} autentifikavimo galiojimas",
+        "description": "BLUETTI debesis nebepriima šios integracijos prisijungimo. Iš naujo prisijunkite prie savo BLUETTI paskyros."
       }
     }
   },
