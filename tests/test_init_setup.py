@@ -598,6 +598,31 @@ async def test_setup_uses_the_data_center_the_entry_recorded(hass, enable_custom
     assert mock_product_cls.call_args.args[1] == "https://gwde.bluettipower.com"
 
 
+async def test_an_entry_on_the_us_data_center_goes_back_to_the_default(hass, enable_custom_integrations):
+    # #131: earlier versions could move an entry to gwpry, which answers any
+    # account with placeholder values. Setup uses the default gateway again
+    # and records it, so diagnostics and the next sign-in agree.
+    entry = _entry(hass, gateway="us")
+
+    with patch("custom_components.bluetti.async_get_clientsession", MagicMock()), \
+         patch(
+             "custom_components.bluetti.config_entry_oauth2_flow.async_get_config_entry_implementation",
+             AsyncMock(return_value=MagicMock()),
+         ), \
+         patch("custom_components.bluetti.config_entry_oauth2_flow.OAuth2Session") as mock_session_cls, \
+         patch("custom_components.bluetti.StompClient") as mock_stomp_cls, \
+         patch("custom_components.bluetti.ProductClient") as mock_product_cls:
+        mock_session_cls.return_value.token = {"access_token": "tok", "expires_at": time.time() + 10000}
+        mock_session_cls.return_value.async_ensure_token_valid = AsyncMock()
+        mock_stomp_cls.return_value.connect = AsyncMock()
+
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert mock_product_cls.call_args.args[1] == "https://gw.bluettipower.com"
+    assert entry.data["gateway"] == "global"
+
+
 async def test_setup_of_an_entry_without_a_recorded_data_center_uses_the_default(
     hass, enable_custom_integrations
 ):

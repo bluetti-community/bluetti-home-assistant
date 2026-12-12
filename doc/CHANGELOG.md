@@ -1,6 +1,7 @@
 # Unreleased
 Fixes:
 - When BLUETTI refuses to renew the sign-in, Home Assistant now asks for a new one the standard way: an "Authentication expired" notice in Repairs and on the integration's entry, which says why, then opens the BLUETTI sign-in page; the entry reloads with the new sign-in, even when its setup had failed. That refusal (an HTTP 4xx other than 429 from the sign-in server) used to be retried as a passing setup failure, so the entities stayed unavailable until a manual **Reconfigure**, and a sign-in request raised while polling found no step to start from. A 429 or a 5xx from the sign-in server is still retried. **Reconfigure** works as before.
+- An account whose token the default gateway rejected for a few minutes could be moved to the US gateway `gwpry.bluettipower.com`, which answers code 0 with placeholder values for accounts it does not hold: polls succeeded but brought no real values, and **Reconfigure** kept the entry there, since a sign-in starts its search at the data center already recorded ([#131](https://github.com/bluetti-community/bluetti-home-assistant/issues/131)). The US gateway is no longer searched, at sign-in or when a fresh token is rejected. An entry that recorded it goes back to the default gateway at its next start, with nothing to do.
 
 # 2.2.0 2026-12-08
 Changed:

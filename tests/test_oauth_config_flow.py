@@ -540,3 +540,28 @@ async def test_reconfigure_keeps_working_when_no_device_has_cloud_access(hass):
 
     assert result["reason"] == "success"
     assert entry.data["token"] == flow._oauth_data["token"]
+
+
+async def test_reconfigure_brings_an_entry_on_the_us_data_center_back(hass):
+    # #131: gwpry answers any account with placeholder values, so a sign-in
+    # that started there stayed there. The search now starts at the default.
+    entry = MockConfigEntry(domain=DOMAIN, data={"token": {"access_token": "old"}, "gateway": "us"})
+    entry.add_to_hass(hass)
+    flow = _make_flow(hass)
+    flow.context = {"entry_id": entry.entry_id}
+    urls: list[str] = []
+
+    def _client(session, url, token, on_auth_expired=None):
+        urls.append(url)
+        client = AsyncMock()
+        client.get_user_products_v2 = AsyncMock(return_value=_listing(_device("SN1", "EP2000", "1")))
+        return client
+
+    with patch("custom_components.bluetti.oauth.async_get_clientsession"), \
+         patch("custom_components.bluetti.oauth.ProductClient", side_effect=_client), \
+         patch.object(hass.config_entries, "async_schedule_reload"):
+        result = await flow.async_step_select_devices(user_input=None)
+
+    assert result["reason"] == "success"
+    assert urls[0] == "https://gw.bluettipower.com"
+    assert entry.data["gateway"] == "global"

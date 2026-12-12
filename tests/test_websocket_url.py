@@ -34,7 +34,6 @@ def test_without_a_usable_host_the_profile_url_is_used(token):
     [
         ("global", DEFAULT),
         ("eu", "wss://gwde.bluettipower.com/api/edgeiotgw/ws-coordination"),
-        ("us", "wss://gwpry.bluettipower.com/api/edgeiotgw/ws-coordination"),
     ],
 )
 def test_the_websocket_follows_the_recorded_data_center(region, expected):
