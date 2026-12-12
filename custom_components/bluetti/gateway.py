@@ -29,14 +29,15 @@ __LOGGER__ = logging.getLogger(__name__)
 CONF_GATEWAY = "gateway"
 # The profile's gateway: gw.bluettipower.com unless application.yaml says otherwise.
 GATEWAY_GLOBAL = "global"
-# The other data centers known to serve accounts, keyed the way the entry
-# stores the choice. EU: BLUETTI's own recommendation for European accounts
+# The other data centers searched, keyed the way the entry stores the choice.
+# EU: BLUETTI's own recommendation for European accounts
 # (bluetti-official/bluetti-home-assistant#72), confirmed on a German account
-# (#172). US: not confirmed yet on an account it really holds; European accounts
-# get code 0 from it with placeholder values (#90), so an answer alone proves nothing.
+# (#172). The US gateway (gwpry.bluettipower.com) is not searched: it answers
+# code 0 with placeholder values for accounts it does not hold (#90, #131), so
+# its answer cannot tell where an account is held. An entry that recorded it
+# ("us") reads as the default.
 GATEWAY_URLS: dict[str, str] = {
     "eu": "https://gwde.bluettipower.com",
-    "us": "https://gwpry.bluettipower.com",
 }
 # msgCode a gateway returns for a token it will not honour - expired, or
 # issued for an account another data center holds.
@@ -68,7 +69,7 @@ def websocket_base_url(region: str, profile_wss: str) -> str:
 
 
 def entry_gateway(data: Mapping[str, Any]) -> str:
-    """The data center a config entry recorded, or the default for one that predates the choice."""
+    """The data center a config entry recorded, or the default for one that predates the choice or recorded one no longer searched."""
     region = data.get(CONF_GATEWAY, GATEWAY_GLOBAL)
     if region == GATEWAY_GLOBAL or region in GATEWAY_URLS:
         return str(region)

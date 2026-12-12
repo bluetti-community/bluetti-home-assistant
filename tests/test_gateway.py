@@ -109,12 +109,30 @@ async def test_a_response_without_a_msgcode_counts_as_an_answer():
     assert calls == [GLOBAL_URL]
 
 
+async def test_the_us_gateway_is_never_searched():
+    # #131: an Australian account rejected by global and EU was moved to
+    # gwpry, which answers code 0 with placeholder values for accounts it
+    # does not hold. That answer must not be taken for the account's home.
+    fetch, calls = _fetcher({
+        GLOBAL_URL: _rejected(),
+        GATEWAY_URLS["eu"]: _rejected(),
+        "https://gwpry.bluettipower.com": _ok(),
+    })
+
+    region, response = await async_probe_gateway(fetch, GATEWAY_GLOBAL)
+
+    assert region == GATEWAY_GLOBAL
+    assert response.msgCode == TOKEN_REJECTED
+    assert calls == [GLOBAL_URL, GATEWAY_URLS["eu"]]
+
+
 def test_gateway_url_per_region():
     assert gateway_url("eu") == GATEWAY_URLS["eu"]
-    assert gateway_url("us") == GATEWAY_URLS["us"]
 
 
 def test_entry_gateway_defaults_and_ignores_unknown_values():
     assert entry_gateway({}) == GATEWAY_GLOBAL
     assert entry_gateway({CONF_GATEWAY: "eu"}) == "eu"
     assert entry_gateway({CONF_GATEWAY: "mars"}) == GATEWAY_GLOBAL
+    # Recorded by versions that still searched the US gateway.
+    assert entry_gateway({CONF_GATEWAY: "us"}) == GATEWAY_GLOBAL

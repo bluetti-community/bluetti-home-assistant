@@ -31,10 +31,10 @@ The cloud has several gateways. The integration finds the one that serves your a
 |---|---|
 | `gw.bluettipower.com` | Default. A traffic manager sends this name to one node or another, depending on your DNS resolver. |
 | `gwde.bluettipower.com` | European gateway. |
-| `gwpry.bluettipower.com` | The gateway the integration uses for US accounts. |
+| `gwpry.bluettipower.com` | US gateway. Not used by the integration (see below). |
 
 - **A token is only honoured by its own data center.** Another one answers code 805, the same code as an expired token. A resolver that sends `gw` to another continent can therefore cause "expired token" errors unrelated to the token. Changing DNS does not help during an outage.
-- **`gwpry` also answers accounts it does not hold.** European accounts have received code 0 from it with the device offline and SOC 0, or no data at all ([#90](https://github.com/bluetti-community/bluetti-home-assistant/issues/90)). Do not point a European account at it: a successful connection there does not mean your data is there. `gwpry` has not been confirmed yet on an account it really holds.
+- **`gwpry` also answers accounts it does not hold.** European accounts have received code 0 from it with the device offline and SOC 0, or no data at all ([#90](https://github.com/bluetti-community/bluetti-home-assistant/issues/90)). Earlier versions of the integration moved an Australian account there after the default gateway rejected its token, and its values read 0 from then on ([#131](https://github.com/bluetti-community/bluetti-home-assistant/issues/131)). A successful connection there does not mean your data is there, and `gwpry` has not been confirmed yet on an account it really holds, so the integration never moves an account to it.
 - **A manual change to `application.yaml`** is overwritten by the next update.
 
 ## Token codes

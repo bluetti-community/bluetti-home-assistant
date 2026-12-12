@@ -30,7 +30,7 @@ from .application_credentials import async_ensure_default_credential
 from .cloud_retry import describe_error
 from .const import BLUETTI_APP_KEY, DOMAIN, EVENT_TOKEN_EXPIRED
 from .coordinator import BluettiDeviceCoordinator
-from .gateway import entry_gateway, gateway_url, websocket_base_url
+from .gateway import CONF_GATEWAY, entry_gateway, gateway_url, websocket_base_url
 from .models import BluettiData
 from .oauth import AsyncConfigEntryAuth, AuthTokenRefresh
 from .profile.application_profile import APPLICATION_PROFILE
@@ -200,6 +200,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
         await oAuth2Session.async_ensure_token_valid()
         access_token = oAuth2Session.token["access_token"]
         region = entry_gateway(entry.data)
+        if entry.data.get(CONF_GATEWAY, region) != region:
+            __LOGGER__.info(
+                "The %s data center this entry recorded is no longer used; back on the %s one",
+                entry.data[CONF_GATEWAY],
+                region,
+            )
+            hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_GATEWAY: region})
         __LOGGER__.debug("Cloud gateway: %s (%s)", region, gateway_url(region))
         product_client = ProductClient(
             httpSession,
